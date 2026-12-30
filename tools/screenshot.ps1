@@ -42,6 +42,10 @@ if ([Shot]::GetForegroundWindow() -ne $hwnd) { throw "focus failed" }
 
 $ws = New-Object -ComObject WScript.Shell
 
+# Leave the console input first: F-keys only switch screens when not editing.
+$ws.SendKeys("{ESC}")
+Start-Sleep -Milliseconds 400
+
 # 1. Dashboard
 $ws.SendKeys("{F1}")
 Start-Sleep -Milliseconds 700
@@ -57,6 +61,9 @@ Capture $hwnd "$exe\preview-2-processes.png"
 # 3. Console: paste a Russian DSL command and run it
 $ws.SendKeys("{F6}")
 Start-Sleep -Milliseconds 700
+# F6 switches to the Console screen; Enter focuses its input line.
+$ws.SendKeys("{ENTER}")
+Start-Sleep -Milliseconds 400
 # Build the Cyrillic text from code points (the .ps1 is UTF-8 without BOM,
 # so literal Cyrillic would be mangled by Windows PowerShell 5.1).
 $cmd = -join ([char[]](0x43F,0x43E,0x43A,0x430,0x436,0x438,0x20,0x43F,0x440,0x43E,0x446,0x435,0x441,0x441,0x44B))
@@ -67,4 +74,16 @@ Start-Sleep -Milliseconds 600
 $ws.SendKeys("{ENTER}")
 Start-Sleep -Seconds 4
 Capture $hwnd "$exe\preview-3-console.png"
-"3/3 console"
+"3/4 console"
+
+# 4. Slash completion popup: blur the input, refocus it, paste "/"
+$ws.SendKeys("{ESC}")
+Start-Sleep -Milliseconds 400
+$ws.SendKeys("{ENTER}")
+Start-Sleep -Milliseconds 500
+Set-Clipboard -Value "/"
+Start-Sleep -Milliseconds 200
+[Shot]::CtrlV()
+Start-Sleep -Milliseconds 900
+Capture $hwnd "$exe\preview-4-slash.png"
+"4/4 slash popup"

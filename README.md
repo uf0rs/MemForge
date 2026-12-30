@@ -1,12 +1,27 @@
-# MEMFORGE
+# MemForge
 
 **Cross-platform memory dumper with a professional TUI and an informal command language.**
+
+[![EN - English](https://img.shields.io/badge/EN-English-2f81f7?style=for-the-badge)](README.md)
+[![RU - Русский](https://img.shields.io/badge/RU-%D0%A0%D1%83%D1%81%D1%81%D0%BA%D0%B8%D0%B9-1f2328?style=for-the-badge)](README.ru.md)
 
 Windows - Linux - macOS - Rust + Ratatui + Crossterm.
 
 - Developer: **[@uf0rs](https://t.me/uf0rs)**
 - Telegram channel: **[@HSIIHprime](https://t.me/HSIIHprime)**
 - [uf0rs.studio](https://uf0rs.studio/) - [github.com/uf0rs](https://github.com/uf0rs)
+
+---
+
+## Screenshots
+
+| Dashboard | Processes |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Processes](docs/screenshots/processes.png) |
+
+| Console - DSL | Console - `/` command list |
+|---|---|
+| ![Console](docs/screenshots/console.png) | ![Slash commands](docs/screenshots/slash-commands.png) |
 
 ---
 
@@ -17,6 +32,7 @@ Windows - Linux - macOS - Rust + Ratatui + Crossterm.
 | **Dumper** | Streams readable memory regions of any process into a self-describing `.mfdp` container with a SHA-256 footer. Region filters (`all / private / exec / rw / image`), progress bar, zero-fill of guarded pages, integrity verification. |
 | **TUI** | Dark professional interface: dashboard with live gauges, process table with filter, memory map, dumper with progress, pattern hunt, dump analysis, DSL console, journal + history, settings, about. Hotkeys on every screen, toasts, spinner animation, full mouse support (clicks + hover highlighting + wheel scrolling). |
 | **DSL** | Informal command language in English and Russian - `grab`, `hunt`, `sniff`, `twin`, `кто я`, `найди me 48 8B ??`. |
+| **Console** | Type `/` and a completion list of every command opens above the input line: name, arguments and a one-line description. Up/Down to choose, Tab to complete, Enter to run, or click a row with the mouse. |
 | **Analysis** | Entropy (global + per region), byte histogram, printable strings, per-region SHA-256, footer verification, export to JSON/CSV/Markdown. |
 | **Compare** | Region-by-region diff of two dumps by virtual address: same / modified / only-A / only-B, entropy delta, export. |
 | **Search** | Hex + wildcard patterns (`48 8B ?? 40`, `488B??40`) and quoted ASCII, over live process memory, `.mfdp` dumps or raw files. Chunked scanning with boundary-safe overlap. |
@@ -29,13 +45,16 @@ Windows - Linux - macOS - Rust + Ratatui + Crossterm.
 
 ```powershell
 cargo build --release          # binary: target\release\memforge.exe
-cargo test                     # unit + TUI render + mouse tests
+cargo test                     # 10 unit + TUI render + mouse + completion tests
 memforge smoke                 # 22-step self test (no TUI needed)
 ```
 
 Linux/macOS: same commands. The platform layer (`src/platform/`) isolates
 Windows (`OpenProcess`/`ReadProcessMemory`/`VirtualQueryEx` FFI), Linux
 (`/proc/<pid>/mem`, `/proc/<pid>/maps`) and macOS (Mach `task_for_pid`).
+
+Windows launchers in the project root: `MemForge.bat` (normal) and
+`MemForge-Admin.bat` (elevated).
 
 ## Usage
 
@@ -68,6 +87,34 @@ Esc              stop editing
 Mouse: click tabs, buttons and rows (double-click a process to make it the
 dump target), the wheel scrolls lists and the help overlay.
 Screen-specific keys are shown in the hint bar at the bottom of every screen.
+
+### Console completion
+
+Open **Console** (F6), press Enter to focus the input and type `/`:
+
+```text
+ / - tab complete - up/down choose - enter run
+ /help      help: the language, screens and hotkeys
+ /list      list processes, or regions: /list regions <pid>
+ /where     memory map of a process: <pid>
+ /grab      dump memory: <pid> [regions <filter>] [-> file]
+ /peek      read bytes: <pid> @ 0xADDR [len N]
+ /hunt      search memory or a dump: <pid|file:x.mfdp> <pattern>
+ /sniff     analyze a dump: <file.mfdp>
+ /twin      compare two dumps: <a.mfdp> vs <b.mfdp>
+ /hash      hash a file and verify it: <file>
+ /sys       system snapshot and stats
+ /whoami    current target, rights and language
+ /lang      change language: <ru|en|fr>
+ /export    export results: analysis <path> as json|csv|md
+ /forget    forget the current target
+ /clear     clear the console
+ /quit      exit MemForge
+```
+
+The list filters as you type (`/gr` shows only `/grab`), closes once arguments
+start, and every row is clickable. A leading `/` is optional everywhere - the
+same commands work without it (`grab 1234 -> out.mfdp`).
 
 ## The DSL (informal language)
 
@@ -110,7 +157,7 @@ and analysed without the original process.
 src/
 |- main.rs        entry: clap, first-run language, elevation, TUI loop
 |- app.rs         application state, keyboard/mouse handling, workers
-|- dsl.rs         the informal language: tokenizer, aliases, parser
+|- dsl.rs         the informal language: tokenizer, aliases, parser, completion
 |- dsl_host.rs    DSL implementation on top of the TUI state
 |- dumper.rs      MFDP writer/reader, region filters, progress
 |- analysis.rs    entropy, strings, histogram, export
@@ -125,6 +172,8 @@ src/
 |- cli.rs         non-interactive commands + DSL host
 |- smoke.rs       22-step self test
 |- ui/            theme + nine screens + chrome
+tools/
+|- screenshot.ps1 captures the four preview images
 ```
 
 ## Safety and legality

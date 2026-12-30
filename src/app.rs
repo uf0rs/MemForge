@@ -149,6 +149,8 @@ pub enum ClickAction {
     SettingsRow(usize),
     ConsoleFocus,
     ConsoleBlur,
+    /// Pick a row of the `/` completion popup.
+    ConsoleSuggest(usize),
 }
 
 // --- sub-state ------------------------------------------------------------
@@ -196,6 +198,8 @@ pub struct ConsoleState {
     pub hist_idx: usize,
     /// Lines scrolled up from the bottom (0 = follow the newest output).
     pub scroll: usize,
+    /// Selected row in the `/` completion popup.
+    pub suggest_sel: usize,
 }
 
 // --- the app --------------------------------------------------------------
@@ -333,6 +337,7 @@ impl App {
                 history: Vec::new(),
                 hist_idx: 0,
                 scroll: 0,
+                suggest_sel: 0,
             },
             logs_sel: 0,
             settings_sel: 0,
@@ -635,7 +640,14 @@ impl App {
                 }
             }
             ClickAction::ConsoleFocus => self.console.editing = true,
-            ClickAction::ConsoleBlur => self.console.editing = false,
+            ClickAction::ConsoleBlur => {
+                self.console.editing = false;
+                self.console.suggest_sel = 0;
+            }
+            ClickAction::ConsoleSuggest(i) => {
+                self.console.editing = true;
+                self.accept_suggestion(i, false);
+            }
         }
     }
 
@@ -1691,11 +1703,37 @@ impl App {
 
     fn console_key(&mut self, key: KeyEvent, ctrl: bool) {
         if self.console.editing {
+            let n = dsl::completions(&self.console.input).len();
+            if n > 0 && self.console.suggest_sel >= n {
+                self.console.suggest_sel = n - 1;
+            }
             match key.code {
-                KeyCode::Esc => self.console.editing = false,
+                KeyCode::Esc => {
+                    if n > 0 {
+                        // First Esc just closes the completion popup.
+                        self.console.input.clear();
+                    } else {
+                        self.console.editing = false;
+                    }
+                }
                 KeyCode::Enter => {
-                    let cmd = std::mem::take(&mut self.console.input);
-                    self.execute_console(&cmd);
+                    if n > 0 {
+                        // Run an argument-less command right away; for the
+                        // rest, complete the line so arguments can be typed.
+                        self.accept_suggestion(self.console.suggest_sel, true);
+                    } else {
+                        let cmd = std::mem::take(&mut self.console.input);
+                        self.execute_console(&cmd);
+                    }
+                }
+                KeyCode::Tab if n > 0 => {
+                    self.accept_suggestion(self.console.suggest_sel, false);
+                }
+                KeyCode::Up if n > 0 => {
+                    self.console.suggest_sel = (self.console.suggest_sel + n - 1) % n;
+                }
+                KeyCode::Down if n > 0 => {
+                    self.console.suggest_sel = (self.console.suggest_sel + 1) % n;
                 }
                 KeyCode::Up => {
                     if !self.console.history.is_empty() {
@@ -1725,6 +1763,9 @@ impl App {
                 KeyCode::Char(c) => self.console.input.push(c),
                 _ => {}
             }
+            if matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace) {
+                self.console.suggest_sel = 0;
+            }
         } else {
             match key.code {
                 KeyCode::Enter | KeyCode::Char('e') | KeyCode::Char('/') => {
@@ -1734,6 +1775,29 @@ impl App {
                 KeyCode::Up => self.console.scroll = self.console.scroll.saturating_sub(3),
                 _ => {}
             }
+        }
+    }
+
+    /// Put the `idx`-th `/` completion into the input line.
+    ///
+    /// With `run_now`, an argument-less command (like `/help` or `/sys`) is
+    /// executed immediately; commands that take arguments stay in the input
+    /// with the cursor ready for the arguments.
+    fn accept_suggestion(&mut self, idx: usize, run_now: bool) {
+        let Some(cmd) = dsl::completions(&self.console.input).get(idx).copied() else {
+            return;
+        };
+        self.console.suggest_sel = 0;
+        if cmd.args.is_empty() {
+            if run_now {
+                let line = cmd.name.to_string();
+                self.console.input.clear();
+                self.execute_console(&line);
+            } else {
+                self.console.input = cmd.name.to_string();
+            }
+        } else {
+            self.console.input = format!("{} ", cmd.name);
         }
     }
 

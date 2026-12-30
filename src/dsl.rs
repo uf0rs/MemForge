@@ -128,6 +128,8 @@ fn alias_verb(tokens: &[String]) -> Option<&'static str> {
         // list
         "list" | "ls" | "procs" | "processes" | "покажи" | "покаж" | "процессы" | "лист"
         | "список" => Some("list"),
+        // whoami (slash-style spelling)
+        "whoami" => Some("who"),
         // where
         "where" | "где" | "регионы" | "реги" => Some("where"),
         // grab
@@ -203,10 +205,17 @@ fn is_filter_label(s: &str) -> bool {
 // --- the runner -----------------------------------------------------------
 
 /// Execute one DSL line. Returns the (possibly multi-line) reply.
+///
+/// A leading `/` is accepted as well (`/grab 1234 -> out.mfdp`), so the
+/// completion list shown by the console maps 1:1 to real commands.
 pub fn run(host: &mut dyn DslHost, input: &str) -> Result<String, String> {
     let line = input.trim();
+    let line = match line.strip_prefix('/') {
+        Some(rest) => rest.trim(),
+        None => line,
+    };
     if line.is_empty() {
-        return Err("say something - try `help`".into());
+        return Err("say something - try `help` or start with `/` to pick a command".into());
     }
     let tokens = tokenize(line);
     if tokens.is_empty() {
@@ -496,7 +505,54 @@ pub fn help_text() -> &'static str {
      Filters: all, private, exec, rw, image (все, приват, код, запись, образ)\n\
      Patterns: `48 8B ?? 40`, `488B??40`, \"ascii string\"\n\
      Pid: a number, or `me` to mean this process.\n\
+     Start a line with `/` to get the command list while you type.\n\
      Wild example: `grab me regions exec -> \"mine.mfdp\"`"
+}
+
+// --- slash completion ------------------------------------------------------
+
+/// One entry of the console completion list (shown when the input starts
+/// with `/`).
+pub struct SlashCmd {
+    /// Canonical command, including the leading slash.
+    pub name: &'static str,
+    /// Argument hint shown after the name (empty when the command takes none).
+    pub args: &'static str,
+    /// i18n key for the one-line description.
+    pub desc: &'static str,
+}
+
+/// Every slash command the console offers. Order = display order.
+pub const SLASH: &[SlashCmd] = &[
+    SlashCmd { name: "/help", args: "", desc: "dsl.cmd.help" },
+    SlashCmd { name: "/list", args: "[regions <pid>]", desc: "dsl.cmd.list" },
+    SlashCmd { name: "/where", args: "<pid>", desc: "dsl.cmd.where" },
+    SlashCmd { name: "/grab", args: "<pid> [regions <filter>] [-> file]", desc: "dsl.cmd.grab" },
+    SlashCmd { name: "/peek", args: "<pid> @ 0xADDR [len N]", desc: "dsl.cmd.peek" },
+    SlashCmd { name: "/hunt", args: "<pid|file:x.mfdp> <pattern>", desc: "dsl.cmd.hunt" },
+    SlashCmd { name: "/sniff", args: "<dump.mfdp>", desc: "dsl.cmd.sniff" },
+    SlashCmd { name: "/twin", args: "<a.mfdp> vs <b.mfdp>", desc: "dsl.cmd.twin" },
+    SlashCmd { name: "/hash", args: "<file>", desc: "dsl.cmd.hash" },
+    SlashCmd { name: "/sys", args: "", desc: "dsl.cmd.sys" },
+    SlashCmd { name: "/whoami", args: "", desc: "dsl.cmd.whoami" },
+    SlashCmd { name: "/lang", args: "<ru|en|fr>", desc: "dsl.cmd.lang" },
+    SlashCmd { name: "/export", args: "analysis <path> as json|csv|md", desc: "dsl.cmd.export" },
+    SlashCmd { name: "/forget", args: "", desc: "dsl.cmd.forget" },
+    SlashCmd { name: "/clear", args: "", desc: "dsl.cmd.clear" },
+    SlashCmd { name: "/quit", args: "", desc: "dsl.cmd.quit" },
+];
+
+/// Commands matching what the user has typed so far.
+///
+/// Only active while the first token is being typed: once there is a space
+/// (arguments have started) the list closes.
+pub fn completions(input: &str) -> Vec<&'static SlashCmd> {
+    let t = input.trim_start();
+    if !t.starts_with('/') || t.chars().any(char::is_whitespace) {
+        return Vec::new();
+    }
+    let q = t.to_lowercase();
+    SLASH.iter().filter(|c| c.name.starts_with(&q)).collect()
 }
 
 /// A few example commands for the console placeholder.
@@ -528,6 +584,18 @@ mod tests {
         assert_eq!(alias_verb(&b), Some("hunt"));
         let c = tokenize("who am i");
         assert_eq!(alias_verb(&c), Some("who"));
+    }
+
+    #[test]
+    fn slash_completions() {
+        assert_eq!(completions("/").len(), SLASH.len());
+        let got: Vec<&str> = completions("/gr").iter().map(|c| c.name).collect();
+        assert_eq!(got, vec!["/grab"]);
+        let got: Vec<&str> = completions("/s").iter().map(|c| c.name).collect();
+        assert_eq!(got, vec!["/sniff", "/sys"]);
+        // Once arguments start, the list closes.
+        assert!(completions("/grab 1234").is_empty());
+        assert!(completions("grab").is_empty());
     }
 
     #[test]
