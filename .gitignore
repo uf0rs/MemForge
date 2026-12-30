@@ -1,0 +1,5 @@
+/target
+*.log
+*.mfdp
+debug-*.png
+preview-*.png
